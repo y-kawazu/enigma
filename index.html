@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>ENIGMA</title>
+    <style>
+        :root {
+            --bg-base: #ede4d0;
+            --panel-bg: #e8e4d9;
+            --text-color: #000000;
+            --border-color: #d0c8b0;
+            --color-mid: #8B5A2B;
+            --app-ratio: 1.6;
+        }
+
+        /* 基本設定 */
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            margin: 0; padding: 0;
+        }
+
+        body {
+            font-family: sans-serif;
+            background-color: #000; 
+            color: var(--text-color);
+            overflow: hidden;
+            height: 100dvh; width: 100vw;
+            display: flex; justify-content: center; align-items: center;
+            /* 画面全体のスクロールを禁止 */
+            touch-action: none;
+            position: fixed;
+        }
+
+        /* 縦画面警告エリア */
+        #orientation-warning {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #1a1a1a; color: white;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 10000; text-align: center; padding: 20px;
+            touch-action: auto; /* ここではスクロールやクリックを許可 */
+        }
+
+        .refresh-btn {
+            margin-top: 25px; padding: 15px 35px;
+            background: var(--color-mid); color: white;
+            border: none; border-radius: 50px;
+            font-weight: bold; font-size: 1.1rem; cursor: pointer;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.5);
+            pointer-events: auto;
+        }
+
+        /* メインコンテナ */
+        #app-viewport {
+            position: relative;
+            width: 100%; height: 100%;
+            max-width: calc(100dvh * var(--app-ratio));
+            max-height: calc(100vw / var(--app-ratio));
+            aspect-ratio: 16 / 10;
+            background-color: var(--bg-base);
+            display: none; 
+            flex-direction: row;
+            overflow: hidden;
+        }
+
+        #game-area {
+            position: relative; flex: 1;
+            background: #eee4d1; overflow: hidden;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        #app-title {
+            position: absolute; top: 8px; left: 10px;
+            font-size: clamp(0.6rem, 2.2vh, 0.9rem);
+            letter-spacing: 0.3em; font-weight: 900;
+            z-index: 10; pointer-events: none;
+        }
+
+        canvas { 
+            display: block; cursor: pointer; 
+            touch-action: none; /* キャンバス上でのブラウザスクロールを禁止 */
+        }
+
+        .signature {
+            position: absolute; bottom: 5px; right: 10px;
+            font-size: clamp(0.4rem, 1.2vh, 0.55rem);
+            font-weight: 900; opacity: 0.8; pointer-events: none;
+        }
+
+        /* サイドパネル */
+        .side-panel {
+            width: 32%; min-width: 130px;
+            background: var(--panel-bg);
+            border-left: 1px solid var(--border-color);
+            display: flex; flex-direction: column; height: 100%;
+        }
+
+        /* 在庫エリア：独立スクロール */
+        .inventory-container {
+            flex: 1; overflow-y: auto !important;
+            overflow-x: hidden;
+            padding: 4px; display: flex; flex-direction: column; gap: 4px;
+            touch-action: pan-y; /* 縦スクロールのみ許可 */
+            -webkit-overflow-scrolling: touch;
+        }
+        .inventory-container::-webkit-scrollbar { width: 3px; }
+        .inventory-container::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.1); }
+
+        .inventory-section { width: 100%; flex-shrink: 0; }
+        .panel-label {
+            font-size: clamp(0.45rem, 1.5vh, 0.65rem);
+            font-weight: 900; border-bottom: 1.5px solid #000;
+            text-align: center; margin-bottom: 2px; padding-bottom: 1px;
+        }
+
+        .palette-list-row {
+            display: flex; flex-direction: row; justify-content: space-between; gap: 2px;
+        }
+
+        .palette-item {
+            flex: 1; min-width: 0;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(255,255,255,0.8); padding: 1px 0 3px 0;
+            border-radius: 4px; border: 1px solid rgba(0,0,0,0.05); cursor: pointer;
+            touch-action: none; /* ドラッグ開始を優先 */
+        }
+        .palette-item.disabled { opacity: 0.1; }
+
+        .piece-preview {
+            width: 100%; height: clamp(20px, 5vh, 34px);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .piece-preview svg { max-width: 85%; max-height: 85%; }
+
+        .count { font-size: 0.55rem; font-weight: 900; margin-top: -2px; }
+
+        /* フッター */
+        .panel-footer {
+            flex-shrink: 0; padding: 3px 5px;
+            background: var(--panel-bg); border-top: 1px solid var(--border-color);
+            display: flex; flex-direction: column; gap: 2px;
+        }
+
+        .ui-button {
+            width: 100%; padding: clamp(4px, 1.2vh, 8px) 0;
+            background: var(--color-mid); color: white;
+            border: none; border-radius: 4px; font-weight: bold;
+            font-size: clamp(0.5rem, 1.4vh, 0.65rem); cursor: pointer;
+            touch-action: auto;
+        }
+
+        .guide-box {
+            padding: 2px 5px; background: #fff; border: 1px solid #000; border-radius: 4px;
+            font-size: clamp(0.4rem, 1vh, 0.5rem); line-height: 1.1;
+        }
+        .guide-title { display: block; text-align: center; border-bottom: 1px solid #000; font-weight: 900; }
+        .guide-row { display: flex; justify-content: space-between; }
+
+        #overlay-capture {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); display: none;
+            flex-direction: column; align-items: center; justify-content: center; z-index: 20000;
+            touch-action: auto;
+        }
+        #result-img { 
+            max-width: 85%; max-height: 55%; border: 4px solid white;
+            -webkit-touch-callout: default !important; user-select: auto !important; pointer-events: auto !important;
+        }
+        .hint-text { color: white; margin-top: 8px; font-size: 0.75rem; text-align: center; }
+        .close-popup { background: white; padding: 10px 30px; border-radius: 20px; font-weight: bold; margin-bottom: 10px; border: none; }
+    </style>
+</head>
+<body oncontextmenu="return false;">
+
+<div id="orientation-warning">
+    <div style="font-size: 3rem;">🔄</div>
+    <h2 style="margin: 10px 0;">画面を横向きにしてください</h2>
+    <div style="font-size: 0.8rem; opacity: 0.8; line-height: 1.5; max-width: 280px; margin-bottom: 10px;">
+        1. 画面回転ロックを解除<br>
+        2. スマホを完全に「横」にする<br><br>
+        <span style="color: #ffcc00;">[Android / LINEの方へ]</span><br>
+        表示が変わらない場合は、下のボタンを押すか、右上のメニューから「ブラウザで開く」を選んでください。
+    </div>
+    <button class="refresh-btn" onclick="manualRefresh()">表示を更新する</button>
+</div>
+
+<div id="app-viewport">
+    <div id="game-area">
+        <div id="app-title">ENIGMA</div>
+        <canvas id="mainCanvas"></canvas>
+        <div class="signature">byKOHNO</div>
+    </div>
+
+    <div class="side-panel">
+        <div class="inventory-container">
+            <div class="inventory-section">
+                <div class="panel-label">ひし形</div>
+                <div id="list-rho" class="palette-list-row"></div>
+            </div>
+            <div class="inventory-section">
+                <div class="panel-label">三角</div>
+                <div id="list-tri" class="palette-list-row"></div>
+            </div>
+        </div>
+
+        <div class="panel-footer">
+            <button class="ui-button" onclick="window.resetPuzzle()">RESET BOARD</button>
+            <div class="guide-box">
+                <span class="guide-title">操作ガイド</span>
+                <div class="guide-row"><span>ドラッグ</span> <span>配置</span></div>
+                <div class="guide-row"><span>タップ</span> <span>回転</span></div>
+                <div class="guide-row"><span>Wタップ</span> <span>回収</span></div>
+            </div>
+            <button class="ui-button" onclick="window.captureCanvas()">SAVE IMAGE</button>
+            <div style="font-size: 0.45rem; text-align: center; opacity: 0.4; margin-top: 1px; text-decoration: underline; cursor: pointer;" onclick="manualRefresh()">表示崩れの修正</div>
+        </div>
+    </div>
+</div>
+
+<div id="overlay-capture" onclick="this.style.display='none'">
+    <button class="close-popup" onclick="window.closePopup(event)">CLOSE ×</button>
+    <img id="result-img" src="" alt="Result" onclick="event.stopPropagation()">
+    <p class="hint-text">画像を長押し、または右クリックで保存</p>
+</div>
+
+<script>
+    const TYPE_TRI = 'tri', TYPE_RHO = 'rho';
+    const WOOD_COLORS = [
+        { id: 'DW', code: '#4B3621' }, { id: 'MW', code: '#8B5A2B' },
+        { id: 'LW', code: '#D2B48C' }, { id: 'WW', code: '#F5F5DC' }
+    ];
+
+    window.enigma = {
+        pieces: [], inventory: {}, dragging: null,
+        gridSize: 40, radius: 4, lastTime: 0, lastPieceId: null,
+        canvas: null, ctx: null, isMoving: false
+    };
+
+    function getTriSvg(color) { return `<svg viewBox="0 0 40 40"><path d="M 32 20 L 10 7 L 10 33 Z" fill="${color}" stroke="#000" stroke-width="1.2"/></svg>`; }
+    function getRhoSvg(color) { return `<svg viewBox="0 0 40 40"><path d="M 10 7 L 10 33 L 32 46 L 32 20 Z" fill="${color}" stroke="#000" stroke-width="1.2" transform="translate(0, -7)"/></svg>`; }
+
+    function manualRefresh() {
+        const isLandscape = window.innerWidth > window.innerHeight;
+        const warning = document.getElementById('orientation-warning');
+        const viewport = document.getElementById('app-viewport');
+
+        if (isLandscape) {
+            warning.style.display = 'none';
+            viewport.style.display = 'flex';
+            setTimeout(fit, 50);
+            setTimeout(fit, 300);
+        } else {
+            warning.style.display = 'flex';
+            viewport.style.display = 'none';
+        }
+    }
+
+    function startApp() {
+        const s = window.enigma;
+        s.canvas = document.getElementById('mainCanvas');
+        if (!s.canvas) return;
+        s.ctx = s.canvas.getContext('2d');
+
+        WOOD_COLORS.forEach(w => {
+            s.inventory[`${TYPE_TRI}_${w.id}`] = 16;
+            s.inventory[`${TYPE_RHO}_${w.id}`] = 16;
+        });
+
+        const listRho = document.getElementById('list-rho');
+        const listTri = document.getElementById('list-tri');
+
+        WOOD_COLORS.forEach(w => {
+            [TYPE_RHO, TYPE_TRI].forEach(type => {
+                const id = `${type}_${w.id}`;
+                const item = document.createElement('div');
+                item.className = 'palette-item';
+                item.id = id;
+                const svg = type === TYPE_TRI ? getTriSvg(w.code) : getRhoSvg(w.code);
+                item.innerHTML = `<div class="piece-preview">${svg}</div><span class="count" id="cnt_${id}">${s.inventory[id]}</span>`;
+                
+                const onStart = (e) => {
+                    if (s.inventory[id] <= 0) return;
+                    const pos = getPos(e);
+                    s.isMoving = false;
+                    s.dragging = { id: Math.random(), type, color: w.code, woodId: w.id, rot: 0, x: pos.x, y: pos.y, isNew: true };
+                    // ドラッグ開始時にスクロールを完全に止める
+                    if (e.cancelable) e.preventDefault();
+                };
+                // パッシブをfalseにしてpreventDefaultを有効にする
+                item.addEventListener('touchstart', onStart, {passive: false});
+                item.addEventListener('mousedown', onStart);
+                (type === TYPE_RHO ? listRho : listTri).appendChild(item);
+            });
+        });
+
+        window.addEventListener('resize', manualRefresh);
+        window.addEventListener('orientationchange', () => setTimeout(manualRefresh, 400));
+        
+        setInterval(() => {
+            if (document.getElementById('orientation-warning').style.display !== 'none') {
+                if (window.innerWidth > window.innerHeight) manualRefresh();
+            }
+        }, 1000);
+
+        manualRefresh();
+        updateUI();
+        requestAnimationFrame(render);
+
+        s.canvas.addEventListener('touchstart', down, {passive: false});
+        window.addEventListener('touchmove', move, {passive: false});
+        window.addEventListener('touchend', up, {passive: false});
+        s.canvas.addEventListener('mousedown', down);
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', up);
+    }
+
+    function fit() {
+        const area = document.getElementById('game-area');
+        if (area && window.enigma.canvas) {
+            window.enigma.canvas.width = area.clientWidth;
+            window.enigma.canvas.height = area.clientHeight;
+            window.enigma.gridSize = Math.max(10, Math.min(45, (Math.min(window.enigma.canvas.width, window.enigma.canvas.height) * 0.8) / (window.enigma.radius * 1.732)));
+        }
+    }
+
+    function getPos(e) {
+        const rect = window.enigma.canvas.getBoundingClientRect();
+        const cx = (e.touches ? e.touches[0].clientX : e.clientX);
+        const cy = (e.touches ? e.touches[0].clientY : e.clientY);
+        return { x: cx - rect.left, y: cy - rect.top };
+    }
+
+    function down(e) {
+        const s = window.enigma; const pos = getPos(e);
+        s.isMoving = false;
+        let foundIdx = -1;
+        for (let i = s.pieces.length - 1; i >= 0; i--) {
+            if (Math.hypot(pos.x - s.pieces[i].x, pos.y - s.pieces[i].y) < s.gridSize * 0.85) { foundIdx = i; break; }
+        }
+        if (foundIdx !== -1) {
+            s.dragging = s.pieces[foundIdx]; s.pieces.splice(foundIdx, 1);
+            s.dragging.isNew = false;
+            if (e.cancelable) e.preventDefault();
+        }
+    }
+
+    function move(e) {
+        if (!window.enigma.dragging) return;
+        if (e.cancelable) e.preventDefault(); 
+        const pos = getPos(e); window.enigma.isMoving = true;
+        window.enigma.dragging.x = pos.x; window.enigma.dragging.y = pos.y;
+    }
+
+    function up(e) {
+        const s = window.enigma; if (!s.dragging) return;
+        const now = Date.now();
+        const isDbl = (now - s.lastTime < 300 && !s.isMoving && s.lastPieceId === s.dragging.id);
+        
+        if (!s.isMoving) {
+            if (s.dragging.isNew) s.dragging = null;
+            else if (isDbl) { s.inventory[`${s.dragging.type}_${s.dragging.woodId}`]++; updateUI(); s.dragging = null; }
+            else {
+                s.dragging.rot = (s.dragging.rot + 60) % 360;
+                const snap = getSnap(s.dragging);
+                s.dragging.x = snap.x; s.dragging.y = snap.y;
+                s.pieces.push(s.dragging); s.lastPieceId = s.dragging.id;
+            }
+        } else {
+            const snap = getSnap(s.dragging);
+            if (isIn(snap.x, snap.y)) {
+                s.dragging.x = snap.x; s.dragging.y = snap.y;
+                if (s.dragging.isNew) { s.inventory[`${s.dragging.type}_${s.dragging.woodId}`]--; updateUI(); }
+                s.pieces.push(s.dragging); s.lastPieceId = s.dragging.id;
+            } else if (!s.dragging.isNew) {
+                s.inventory[`${s.dragging.type}_${s.dragging.woodId}`]++; updateUI();
+            }
+        }
+        s.dragging = null; s.lastTime = now;
+    }
+
+    function getSnap(p) {
+        const s = window.enigma, g = s.gridSize, h = g * 0.866, cx = s.canvas.width / 2, cy = s.canvas.height / 2;
+        let col = Math.round((p.x - cx) / h);
+        let row = Math.round((p.y - cy) / (g / 2));
+        if ((Math.abs(col) + Math.abs(row)) % 2 !== 0) {
+            const dy = Math.abs((p.y - cy) - row * (g / 2)), dx = Math.abs((p.x - cx) - col * h);
+            if (dy > dx * (g / 2 / h)) row += ((p.y - cy) > row * (g / 2) ? 1 : -1); else col += ((p.x - cx) > col * h ? 1 : -1);
+        }
+        const vx = col * h + cx, vy = row * (g / 2) + cy;
+        const find = (pt, list) => {
+            let b = list[0], min = Infinity;
+            list.forEach(o => { const d = Math.hypot(pt.x - o.x, pt.y - o.y); if(d < min) { min = d; b = o; } });
+            return b;
+        };
+        const rs = Math.round(p.rot / 60) % 6;
+        if (p.type === TYPE_TRI) {
+            return (rs % 2 === 0) 
+                ? find(p, [{x: vx - 2*h/3, y: vy}, {x: vx + h/3, y: vy - g/2}, {x: vx + h/3, y: vy + g/2}])
+                : find(p, [{x: vx + 2*h/3, y: vy}, {x: vx - h/3, y: vy - g/2}, {x: vx - h/3, y: vy + g/2}]);
+        } else {
+            const step = Math.round(p.rot / 60) % 3;
+            if (step === 0) return find(p, [{x: vx + h/2, y: vy - g/4}, {x: vx - h/2, y: vy + g/4}]);
+            if (step === 1) return find(p, [{x: vx + h/2, y: vy + g/4}, {x: vx - h/2, y: vy - g/4}]);
+            return find(p, [{x: vx, y: vy + g/2}, {x: vx, y: vy - g/2}]);
+        }
+    }
+
+    function isIn(x, y) {
+        const s = window.enigma, r = s.gridSize * s.radius, cx = s.canvas.width / 2, cy = s.canvas.height / 2;
+        const dx = Math.abs(x - cx), dy = Math.abs(y - cy);
+        return dx <= r * 0.866 + 10 && (1.732 * dy + dx) <= (1.732 * r + 20);
+    }
+
+    function render() {
+        const s = window.enigma; if (!s.ctx || s.canvas.width === 0) { requestAnimationFrame(render); return; }
+        s.ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
+        s.ctx.fillStyle = '#eee4d1'; s.ctx.fillRect(0, 0, s.canvas.width, s.canvas.height);
+        s.ctx.strokeStyle = 'rgba(180, 160, 130, 0.15)'; s.ctx.lineWidth = 2;
+        for (let x = -50; x < s.canvas.width + 50; x += 30) {
+            s.ctx.beginPath(); s.ctx.moveTo(x, 0);
+            for (let y = 0; y < s.canvas.height; y += 20) s.ctx.lineTo(x + Math.sin(y/100 + x)*10, y);
+            s.ctx.stroke();
+        }
+        const cx = s.canvas.width / 2, cy = s.canvas.height / 2, g = s.gridSize, r = g * s.radius;
+        s.ctx.beginPath();
+        for(let i=0; i<6; i++) {
+            const a = (i * 60 + 90) * Math.PI / 180;
+            const px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
+            if (i === 0) s.ctx.moveTo(px, py); else s.ctx.lineTo(px, py);
+        }
+        s.ctx.closePath(); s.ctx.fillStyle = '#ffffff'; s.ctx.fill();
+        s.ctx.strokeStyle = '#8b5a2b'; s.ctx.lineWidth = 4; s.ctx.stroke();
+        s.ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+        for(let col = -s.radius * 2; col <= s.radius * 2; col++) {
+            for(let row = -s.radius * 4; row <= s.radius * 4; row++) {
+                if((Math.abs(col) + Math.abs(row)) % 2 === 0) {
+                    const gx = col * (g * 0.866) + cx, gy = row * (g / 2) + cy;
+                    if (isIn(gx, gy)) { s.ctx.beginPath(); s.ctx.arc(gx, gy, 1.5, 0, Math.PI * 2); s.ctx.fill(); }
+                }
+            }
+        }
+        s.pieces.forEach(p => drawPiece(s.ctx, p, g));
+        if (s.dragging) { s.ctx.save(); s.ctx.globalAlpha = 0.7; drawPiece(s.ctx, s.dragging, g); s.ctx.restore(); }
+        requestAnimationFrame(render);
+    }
+
+    function drawPiece(c, p, g) {
+        c.save(); c.translate(p.x, p.y); c.rotate(p.rot * Math.PI / 180);
+        const h = g * 0.866; c.beginPath();
+        if (p.type === TYPE_TRI) { c.moveTo(h * 2/3, 0); c.lineTo(-h/3, -g/2); c.lineTo(-h/3, g/2); }
+        else { c.moveTo(-h/2, -0.75 * g); c.lineTo(-h/2, 0.25 * g); c.lineTo(h/2, 0.75 * g); c.lineTo(h/2, -0.25 * g); }
+        c.closePath();
+        const grad = c.createLinearGradient(-g, -g, g, g);
+        grad.addColorStop(0, p.color); grad.addColorStop(1, adjustColor(p.color, -15));
+        c.fillStyle = grad; c.fill(); c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 1.6; c.stroke();
+        c.restore();
+    }
+
+    function adjustColor(hex, p) {
+        const n = parseInt(hex.replace("#",""),16), a = Math.round(2.55 * p), R = (n >> 16) + a, G = (n >> 8 & 0x00FF) + a, B = (n & 0x0000FF) + a;
+        return "#" + (0x1000000 + (R<255?R<0?0:R:255)*0x10000 + (G<255?G<0?0:G:255)*0x100 + (B<255?B<0?0:B:255)).toString(16).slice(1);
+    }
+
+    function updateUI() {
+        const inv = window.enigma.inventory;
+        for (let k in inv) {
+            const el = document.getElementById(`cnt_${k}`); if (el) el.textContent = inv[k];
+            const item = document.getElementById(k); if (item) inv[k] <= 0 ? item.classList.add('disabled') : item.classList.remove('disabled');
+        }
+    }
+
+    window.resetPuzzle = function() {
+        const s = window.enigma; s.pieces.forEach(p => s.inventory[`${p.type}_${p.woodId}`]++);
+        s.pieces = []; updateUI();
+    };
+
+    window.captureCanvas = function() {
+        const s = window.enigma; const t = document.createElement('canvas');
+        t.width = s.canvas.width; t.height = s.canvas.height;
+        const c = t.getContext('2d'); c.fillStyle = '#eee4d1'; c.fillRect(0,0,t.width,t.height);
+        const cx = t.width/2, cy = t.height/2, g = s.gridSize, r = g*s.radius;
+        c.beginPath();
+        for(let i=0; i<6; i++) { const a = (i * 60 + 90) * Math.PI / 180; c[i===0?'moveTo':'lineTo'](cx + r * Math.cos(a), cy + r * Math.sin(a)); }
+        c.closePath(); c.fillStyle='#fff'; c.fill(); c.strokeStyle='#8b5a2b'; c.lineWidth=4; c.stroke();
+        s.pieces.forEach(p => drawPiece(c, p, g));
+        document.getElementById('result-img').src = t.toDataURL('image/png');
+        document.getElementById('overlay-capture').style.display = 'flex';
+    };
+
+    window.closePopup = function(e) { if(e) e.stopPropagation(); document.getElementById('overlay-capture').style.display = 'none'; };
+
+    window.onload = startApp;
+</script>
+</body>
+</html>
